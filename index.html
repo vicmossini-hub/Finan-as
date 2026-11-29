@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#F7F8FC" />
   <title>Finanças Pessoais</title>
 
-  <!-- Ícone FP via arquivo IMG_9368.jpeg para Tela de Início (iOS) e Favicon -->
+  <!-- Ícone do App -->
   <link rel="apple-touch-icon" sizes="180x180" href="IMG_9368.jpeg" />
   <link rel="icon" href="IMG_9368.jpeg" />
 
@@ -635,6 +635,53 @@
       color: var(--primary);
     }
 
+    /* Installment mode box */
+    .installment-mode-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      margin-bottom: 13px;
+      display: block;
+    }
+
+    .mode-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .mode-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      padding: 8px 6px;
+      border-radius: 9px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .mode-btn.active {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .installment-preview {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary-dark);
+      text-align: center;
+    }
+
+    .installment-preview:empty {
+      display: none;
+    }
+
     .couple-box {
       background: var(--surface-soft);
       border: 1px solid var(--border);
@@ -965,17 +1012,6 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label for="txPaidAmount">Valor total pago (R$)</label>
-            <input type="number" id="txPaidAmount" step="0.01" min="0.01" placeholder="0,00" required />
-          </div>
-          <div class="form-group">
-            <label for="txDate">Data</label>
-            <input type="date" id="txDate" required />
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
             <label for="txCategory">Categoria</label>
             <select id="txCategory"></select>
           </div>
@@ -998,13 +1034,34 @@
           </div>
         </div>
 
+        <!-- SELETOR PADRÃO NO CARTÃO: VALOR INTEGRAL OU VALOR DA PARCELA -->
+        <div class="installment-mode-box" id="installmentModeBox">
+          <label style="margin-bottom:6px;">Tipo de valor informado:</label>
+          <div class="mode-grid">
+            <button type="button" class="mode-btn active" data-mode="total">Valor integral</button>
+            <button type="button" class="mode-btn" data-mode="parcela">Valor da parcela</button>
+          </div>
+          <div class="installment-preview tabular" id="installmentPreview"></div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="txPaidAmount" id="paidAmountLabel">Valor integral pago (R$)</label>
+            <input type="number" id="txPaidAmount" step="0.01" min="0.01" placeholder="0,00" required />
+          </div>
+          <div class="form-group">
+            <label for="txDate">Data</label>
+            <input type="date" id="txDate" required />
+          </div>
+        </div>
+
         <div class="couple-box">
           <label class="couple-toggle" for="isCoupleCheck">
             <span>👫 Gasto do casal (dividir valor)</span>
             <input type="checkbox" id="isCoupleCheck" style="width:18px;height:18px;accent-color:#6366F1;" />
           </label>
           <div class="couple-fields" id="coupleFields">
-            <label for="txMyAmount">Quanto EU vou realmente pagar (R$)</label>
+            <label for="txMyAmount" id="myAmountLabel">Quanto EU vou realmente pagar (R$)</label>
             <input type="number" id="txMyAmount" step="0.01" min="0" placeholder="0,00" />
             <div class="split-chips">
               <button type="button" class="chip-btn" id="split50Btn">50% / 50%</button>
@@ -1096,10 +1153,11 @@
     let categories = JSON.parse(localStorage.getItem(STORAGE_KEY_CATS) || 'null') || [...DEFAULT_CATEGORIES];
 
     let currentYear = new Date().getFullYear();
-    let currentMonth = new Date().getMonth(); // 0-11
+    let currentMonth = new Date().getMonth();
     let activeTab = 'resumo';
     let cardFilter = 'all';
     let selectedMethod = 'Itaú';
+    let installmentInputMode = 'total'; // 'total' ou 'parcela'
 
     const fmtBRL = (val) => Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -1329,18 +1387,80 @@
 
     const txBackdrop = document.getElementById('txModalBackdrop');
     const txSelectCat = document.getElementById('txCategory');
+    const txInstallmentsSelect = document.getElementById('txInstallments');
+    const installmentModeBox = document.getElementById('installmentModeBox');
+    const installmentPreview = document.getElementById('installmentPreview');
+    const paidAmountLabel = document.getElementById('paidAmountLabel');
+    const myAmountLabel = document.getElementById('myAmountLabel');
+    const txPaidAmountInput = document.getElementById('txPaidAmount');
+    const txMyAmountInput = document.getElementById('txMyAmount');
 
     function populateCategorySelect() {
       txSelectCat.innerHTML = categories.map(c => `<option value="${escapeHtml(c.name)}">${c.emoji} ${escapeHtml(c.name)}</option>`).join('');
     }
 
+    function updateInstallmentUI() {
+      const isPix = selectedMethod === 'Pix';
+      const numInstallments = isPix ? 1 : parseInt(txInstallmentsSelect.value, 10);
+
+      installmentModeBox.style.display = isPix ? 'none' : 'block';
+
+      if (isPix) {
+        installmentInputMode = 'total';
+        paidAmountLabel.textContent = 'Valor pago (R$)';
+        myAmountLabel.textContent = 'Quanto EU vou realmente pagar (R$)';
+        installmentPreview.textContent = '';
+        return;
+      }
+
+      if (installmentInputMode === 'parcela') {
+        paidAmountLabel.textContent = 'Valor da parcela (R$)';
+        myAmountLabel.textContent = 'Minha parte na parcela (R$)';
+      } else {
+        paidAmountLabel.textContent = 'Valor integral pago (R$)';
+        myAmountLabel.textContent = 'Quanto EU vou realmente pagar (R$)';
+      }
+
+      const rawVal = parseFloat(txPaidAmountInput.value) || 0;
+      if (numInstallments > 1 && rawVal > 0) {
+        if (installmentInputMode === 'parcela') {
+          const total = rawVal * numInstallments;
+          installmentPreview.textContent = `${numInstallments}x de ${fmtBRL(rawVal)} = Total ${fmtBRL(total)}`;
+        } else {
+          const each = rawVal / numInstallments;
+          installmentPreview.textContent = `${numInstallments}x de ${fmtBRL(each)} (Total ${fmtBRL(rawVal)})`;
+        }
+      } else if (numInstallments > 1) {
+        installmentPreview.textContent = installmentInputMode === 'parcela'
+          ? `Será multiplicado por ${numInstallments} parcelas`
+          : `Será dividido em ${numInstallments} parcelas iguais`;
+      } else {
+        installmentPreview.textContent = '';
+      }
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        installmentInputMode = btn.dataset.mode;
+        updateInstallmentUI();
+      });
+    });
+
+    txInstallmentsSelect.addEventListener('change', updateInstallmentUI);
+    txPaidAmountInput.addEventListener('input', updateInstallmentUI);
+
     document.getElementById('openModalBtn').addEventListener('click', () => {
       populateCategorySelect();
       document.getElementById('txForm').reset();
       selectedMethod = 'Itaú';
+      installmentInputMode = 'total';
       document.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.method === 'Itaú'));
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === 'total'));
       document.getElementById('installmentsGroup').style.display = 'block';
       document.getElementById('coupleFields').classList.remove('show');
+      updateInstallmentUI();
 
       const today = new Date();
       const yyyy = today.getFullYear();
@@ -1360,6 +1480,7 @@
         btn.classList.add('active');
         selectedMethod = btn.dataset.method;
         document.getElementById('installmentsGroup').style.display = selectedMethod === 'Pix' ? 'none' : 'block';
+        updateInstallmentUI();
       });
     });
 
@@ -1368,35 +1489,38 @@
     isCoupleCheck.addEventListener('change', () => {
       coupleFields.classList.toggle('show', isCoupleCheck.checked);
       if (isCoupleCheck.checked) {
-        const paid = parseFloat(document.getElementById('txPaidAmount').value) || 0;
-        if (paid > 0 && !document.getElementById('txMyAmount').value) {
-          document.getElementById('txMyAmount').value = (paid / 2).toFixed(2);
+        const paid = parseFloat(txPaidAmountInput.value) || 0;
+        if (paid > 0 && !txMyAmountInput.value) {
+          txMyAmountInput.value = (paid / 2).toFixed(2);
         }
       }
     });
 
     document.getElementById('split50Btn').addEventListener('click', () => {
-      const paid = parseFloat(document.getElementById('txPaidAmount').value) || 0;
-      document.getElementById('txMyAmount').value = (paid / 2).toFixed(2);
+      const paid = parseFloat(txPaidAmountInput.value) || 0;
+      txMyAmountInput.value = (paid / 2).toFixed(2);
     });
 
     document.getElementById('split0Btn').addEventListener('click', () => {
-      document.getElementById('txMyAmount').value = '0.00';
+      txMyAmountInput.value = '0.00';
     });
 
     document.getElementById('txForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const description = document.getElementById('txDesc').value.trim();
-      const paidAmount = parseFloat(document.getElementById('txPaidAmount').value);
+      const rawPaid = parseFloat(txPaidAmountInput.value);
       const date = document.getElementById('txDate').value;
       const category = document.getElementById('txCategory').value;
-      const installments = selectedMethod === 'Pix' ? 1 : parseInt(document.getElementById('txInstallments').value, 10);
+      const installments = selectedMethod === 'Pix' ? 1 : parseInt(txInstallmentsSelect.value, 10);
       const isCouple = isCoupleCheck.checked;
-      let myAmount = paidAmount;
 
+      const multiplier = (installments > 1 && installmentInputMode === 'parcela') ? installments : 1;
+      const paidAmount = rawPaid * multiplier;
+
+      let myAmount = paidAmount;
       if (isCouple) {
-        const parsedMy = parseFloat(document.getElementById('txMyAmount').value);
-        myAmount = isNaN(parsedMy) ? paidAmount / 2 : parsedMy;
+        const parsedMy = parseFloat(txMyAmountInput.value);
+        myAmount = isNaN(parsedMy) ? (paidAmount / 2) : (parsedMy * multiplier);
       }
 
       transactions.push({
@@ -1416,6 +1540,7 @@
       renderAll();
     });
 
+    // Modal Categorias
     const catBackdrop = document.getElementById('catModalBackdrop');
     const emojiGrid = document.getElementById('emojiPickerGrid');
     const newCatEmojiInput = document.getElementById('newCatEmoji');
